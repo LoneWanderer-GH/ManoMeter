@@ -123,4 +123,5 @@ The core also publishes a LibDataBroker object, which ElvUI lists as a datatext 
 `wowlua` builds, tests and installs the addon (D-002). `addon-tooling/` is the shared
 [WoWAddonTooling](https://github.com/LoneWanderer-GH/WoWAddonTooling) submodule (CI, packaging); its CI and
 `deploy-local.sh` expect a root TOC and `.pkgmeta`, which a wowlua project does not have, so they are **not usable as is**
-(see [docs/DECISIONS.md](docs/DECISIONS.md), open question 1). Its checkout is also detached from a git repository (D-004).
+(see [docs/DECISIONS.md](docs/DECISIONS.md), open question 1). After cloning, fetch it (and its nested `packager`
+submodule) with `git submodule update --init --recursive`.

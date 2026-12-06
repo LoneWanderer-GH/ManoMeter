@@ -75,7 +75,7 @@ class, mana bar decoration.**
 | F50 | Easy-to-remember, cool **name** | E | ✅ provisional | **Manometer**, kept for now (D-003). |
 | F51 | **Icon** for the addon list / GitHub, and one for the in-game addon frame | E | 📐 | Concept + generated draft; TGA/BLP conversion pending. |
 | F52 | Documentation of intent, features, state of work, maturity; core + sub-addon split | E | 🚧 | This folder. |
-| F53 | Use `addon-tooling` submodule; agent tools kept in `AddonsWoW\agent-tools` (read-only for agents, D-016) | E | 📐 | Submodule link currently broken; `git init` deferred (D-004). |
+| F53 | Use `addon-tooling` submodule; agent tools kept in `AddonsWoW\agent-tools` (read-only for agents, D-016) | E | 🚧 | Submodule registered in `.gitmodules` (+ nested `packager`); its CI/deploy scripts still expect a root TOC (D-002, open question 1). |
 | F54 | MIT license | E | ✅ | `LICENSE` (D-011). |
 
 ## G. Future development notes (owner's growth list)
