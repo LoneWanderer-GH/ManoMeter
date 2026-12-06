@@ -1,0 +1,67 @@
+{
+  "$schema": "https://raw.githubusercontent.com/DomenikIrrgang/wowlua/main/schema/wowlua-0.1.json",
+  "package": {
+    "name": "manometer-elvui",
+    "version": "0.1.0",
+    "authors": [
+      "LoneWanderer-GH"
+    ],
+    "wowlua": "^0.13"
+  },
+  "addon": {
+    "name": "Manometer_ElvUI",
+    "title": "Manometer: ElvUI",
+    "notes": "Decorates ElvUI's player power bar with cast-count ticks (at exact multiples of the spell cost) and counts.",
+    "toc-extra": {
+      "X-License": "MIT"
+    }
+  },
+  "flavors": {
+    "camelot": {}
+  },
+  "addon-dependencies": {
+    "required": [
+      "Manometer"
+    ],
+    "optional": [
+      "ElvUI",
+      "Manometer_Options"
+    ]
+  },
+  "build": {
+    "load-order": [
+      "src/Tags.lua",
+      "src/Options.lua",
+      "src/ElvUI.lua"
+    ]
+  },
+  "test": {
+    "blizzard-ui": true,
+    "addons": [
+      "../dist/dev/Manometer",
+      "../dist/dev/Manometer_Options"
+    ]
+  },
+  "compat": {
+    "packager-keywords": true,
+    "line-endings": "crlf",
+    "toc-version": "@project-version@"
+  },
+  "profiles": {
+    "release": {
+      "bundle": false,
+      "minify": "none",
+      "optimize": {
+        "inline": false,
+        "cache-globals": "off",
+        "dead-code": false,
+        "constants": false,
+        "cache-fields": false,
+        "cache-upvalues": false,
+        "numeric-loops": false,
+        "table-insert": false,
+        "hoist-closures": false
+      }
+    }
+  }
+}

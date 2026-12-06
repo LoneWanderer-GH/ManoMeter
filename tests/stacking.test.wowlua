@@ -1,0 +1,66 @@
+-- C9 (F68): stacking-cost spells. Base 100, +100% per stack, 4 stacks: casts cost 100, 200, 300, 400, then 500 each.
+import test, expect, config from "wowlua:test"
+
+config({ profile = "mage" })
+
+local Calc = _G.LibStub("Manometer-1.0")._ns.Calc
+local model = { base = 100, perStack = 1, maxStacks = 4 }
+
+@test("C9: the cost grows with every cast, then stays at the max-stack cost")
+local function stackCosts()
+    local costs: number[] = {}
+    for k = 1, 8 do costs[k] = Calc.StackCost(model, k) end
+    expect(costs).toEqual({ 100, 200, 300, 400, 500, 500, 500, 500 })
+end
+
+@test("C9: ticks sit at the cumulative cost, then repeat at the max-stack cost")
+local function stackTicks()
+    expect(Calc.StackSequence(model, 3000)).toEqual({ 100, 300, 600, 1000, 1500, 2000, 2500, 3000 })
+    expect(Calc.StackSequence(model, 2999)).toEqual({ 100, 300, 600, 1000, 1500, 2000, 2500 })
+    expect(Calc.StackSequence(model, 50)).toEqual({})
+    local fractions = Calc.StackTickFractions(model, 3000)
+    expect(#fractions).toBe(8)
+    expect(fractions[1]).toBe(100 / 3000)
+    expect(fractions[4]).toBe(1000 / 3000)
+    expect(fractions[8]).toBe(1)
+end
+
+@test("C9: without stacks the model is the constant-cost one")
+local function noStacks()
+    local flat = { base = 100, perStack = 1, maxStacks = 0 }
+    expect(Calc.StackSequence(flat, 1000)).toEqual({ 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000 })
+    expect(#Calc.StackTickFractions(flat, 1000)).toBe(Calc.CastsMax(1000, 100))
+end
+
+@test("C9: casts with regen follow the same sequence (regen refunds mana between casts)")
+local function stackRegen()
+    expect(Calc.StackCastsRegen(model, 1000, 1.5, 0)).toBe(4)
+    expect(Calc.StackCastsRegen(model, 1000, 1.5, 100)).toBe(5) -- +150 per cast
+    expect(Calc.StackCastsRegen(model, 50, 1.5, 100)).toBe(0)
+    expect(Calc.StackCastsRegen(model, 1000, 1.5, 1000)).toBe(math.huge) -- regen beats the cost: sustainable
+end
+
+@test("C6 stacking: the breakdown sums and uses the fresh-burst sequence")
+local function stackBreakdown()
+    local b = Calc.BreakdownStacking({ mana = 1000, maxMana = 3000, base = 100, perStack = 1, maxStacks = 4, castTime = 1.5, regen = 100 })
+    expect(b.valid).toBe(true)
+    expect(b.stacking).toBe(true)
+    expect(b.max).toBe(8)
+    expect(b.raw).toBe(4)
+    expect(b.regen).toBe(1)
+    expect(b.total).toBe(5)
+    expect(b.raw + b.regen + b.procs + b.consumables).toBe(b.total)
+    expect(Calc.BreakdownStacking({ mana = 1000, maxMana = 3000, base = 0, perStack = 1, maxStacks = 4, castTime = 1.5, regen = 0 }).valid).toBe(false)
+end
+
+@test("C6 stacking degraded: secret current mana still gives the ticks, max casts and full-bar total")
+local function stackBreakdownMax()
+    local b = Calc.BreakdownMaxStacking({ maxMana = 3000, base = 100, perStack = 1, maxStacks = 4, castTime = 1.5, regen = 0 })
+    expect(b.valid).toBe(true)
+    expect(b.partial).toBe(true)
+    expect(b.max).toBe(8)
+    expect(b.totalFull).toBe(8)
+    expect(b.raw).toBe(nil)
+    expect(#Calc.StackTickFractions(b.stackModel, 3000)).toBe(8)
+    expect(Calc.BreakdownMaxStacking({ maxMana = 0, base = 100, perStack = 1, maxStacks = 4 }).valid).toBe(false)
+end

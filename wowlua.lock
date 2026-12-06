@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "flavor-table": {
+    "version": "2026.10.29",
+    "interfaces": {
+      "camelot": [
+        16001
+      ]
+    }
+  },
+  "packages": [
+    {
+      "name": "ace3",
+      "version": "0.0.0+d295b12f8b88",
+      "source": "git+https://github.com/WoWUIDev/Ace3.git?tag=Release-r1403&submodules=true#d295b12f8b889a30e86e0e901c5494df4b149c49",
+      "checksum": "sha256-d700eeb97e6f3b32ce34096dc46a5e40a3037ef2b6d9aa47c40f6265aa29a22c",
+      "dependencies": [],
+      "used-by": [
+        "manometer",
+        "manometer-options"
+      ]
+    },
+    {
+      "name": "libdatabroker-1-1",
+      "version": "0.0.0+1a63ede0248c",
+      "source": "git+https://github.com/tekkub/libdatabroker-1-1.git?submodules=true#1a63ede0248c11aa1ee415187c1f9c9489ce3e02",
+      "checksum": "sha256-dd291972b501892adec5a23770f9bc5bcafb39120c0a65e7e813062f759775ea",
+      "dependencies": [],
+      "used-by": [
+        "manometer"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+-- Core side of the stacking-cost model (F68): recovering the cost of a fresh cast from the game's stacked cost.
+import test, expect, config from "wowlua:test"
+
+config({ profile = "mage" })
+
+local ns = _G.LibStub("Manometer-1.0")._ns
+local mano = ns.addon
+local stacking = { perStack = 1.0, maxStacks = 4 }
+
+@test("stack base: the cost of a fresh cast is recovered from the stacked cost and the buff stacks")
+local function baseFromStacks()
+    mano:InvalidateSpells()
+    ns.Compat.GetBuffStacks = function(): any return 2 end
+    local base, stacks = mano:StackBase(1, "Arcane Blast", 300, stacking)
+    expect(base).toBe(100) -- 300 = 100 * (1 + 2)
+    expect(stacks).toBe(2)
+end
+
+@test("stack base: stacks beyond the maximum do not shrink the base further")
+local function stacksCapped()
+    mano:InvalidateSpells()
+    ns.Compat.GetBuffStacks = function(): any return 9 end
+    expect(mano:StackBase(2, "Arcane Blast", 500, stacking)).toBe(100) -- capped at 4 stacks: 500 = 100 * 5
+end
+
+@test("stack base: unreadable stacks keep the lowest base seen")
+local function lowestBaseKept()
+    mano:InvalidateSpells()
+    ns.Compat.GetBuffStacks = function(): any return 0 end
+    expect(mano:StackBase(3, "Arcane Blast", 100, stacking)).toBe(100)
+    ns.Compat.GetBuffStacks = function(): any return nil end -- aura queries restricted in combat
+    local base, stacks = mano:StackBase(3, "Arcane Blast", 500, stacking)
+    expect(base).toBe(100)
+    expect(stacks).toBe(nil)
+end
+
+@test("stack base: a cost reduction lowers the base, a zero cost (free cast) never does")
+local function costReduction()
+    mano:InvalidateSpells()
+    ns.Compat.GetBuffStacks = function(): any return 0 end
+    expect(mano:StackBase(4, "Arcane Blast", 100, stacking)).toBe(100)
+    expect(mano:StackBase(4, "Arcane Blast", 90, stacking)).toBe(90)
+    expect(mano:StackBase(4, "Arcane Blast", 0, stacking)).toBe(90)
+end
+
+@test("stack base: a new spellbook state forgets the remembered bases")
+local function forgetsOnInvalidate()
+    mano:InvalidateSpells()
+    ns.Compat.GetBuffStacks = function(): any return 0 end
+    expect(mano:StackBase(5, "Arcane Blast", 100, stacking)).toBe(100)
+    mano:InvalidateSpells()
+    expect(mano:StackBase(5, "Arcane Blast", 150, stacking)).toBe(150)
+end

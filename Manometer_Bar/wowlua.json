@@ -1,0 +1,60 @@
+{
+  "$schema": "https://raw.githubusercontent.com/DomenikIrrgang/wowlua/main/schema/wowlua-0.1.json",
+  "package": {
+    "name": "manometer-bar",
+    "version": "0.1.0",
+    "authors": [
+      "LoneWanderer-GH"
+    ],
+    "wowlua": "^0.13"
+  },
+  "addon": {
+    "name": "Manometer_Bar",
+    "title": "Manometer: Mana Bar",
+    "notes": "Decorates the player mana bar with cast-count ticks (at exact multiples of the spell cost) and counts.",
+    "toc-extra": {
+      "X-License": "MIT"
+    }
+  },
+  "flavors": {
+    "camelot": {}
+  },
+  "addon-dependencies": {
+    "required": [
+      "Manometer"
+    ]
+  },
+  "build": {
+    "load-order": [
+      "src/Bar.lua"
+    ]
+  },
+  "test": {
+    "blizzard-ui": true,
+    "addons": [
+      "../dist/dev/Manometer"
+    ]
+  },
+  "compat": {
+    "packager-keywords": true,
+    "line-endings": "crlf",
+    "toc-version": "@project-version@"
+  },
+  "profiles": {
+    "release": {
+      "bundle": false,
+      "minify": "none",
+      "optimize": {
+        "inline": false,
+        "cache-globals": "off",
+        "dead-code": false,
+        "constants": false,
+        "cache-fields": false,
+        "cache-upvalues": false,
+        "numeric-loops": false,
+        "table-insert": false,
+        "hoist-closures": false
+      }
+    }
+  }
+}

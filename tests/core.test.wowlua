@@ -1,0 +1,99 @@
+-- The core loaded as the game loads it (Ace3, AceDB, events, slash command), on the mage profile.
+import test, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "mage" })
+
+@test("core: public API, saved variables and slash command are wired")
+local function coreWiring()
+    local API = _G.LibStub("Manometer-1.0")
+    expect(type(API.GetSnapshot)).toBe("function")
+    expect(type(API.GetTickFractions)).toBe("function")
+    expect(type(_G.ManometerDB)).toBe("table")
+
+    mock.slash("/mano status")
+    expect(#mock.errors()).toBe(0)
+    expect(#mock.printed() > 0).toBe(true)
+end
+
+@test("core: an invalid snapshot yields no ticks and a reason")
+local function noSnapshot()
+    local API = _G.LibStub("Manometer-1.0")
+    mock.slash("/mano status")
+    local snap = API:GetSnapshot()
+    expect(type(snap)).toBe("table")
+    if not snap.valid then
+        expect(type(snap.reason)).toBe("string")
+        expect(#API:GetTickFractions(snap)).toBe(0)
+    end
+end
+
+@test("core: /mano probe reports secrecy, talent trees and the spell lookup without raising")
+local function probeRuns()
+    mock.slash("/mano probe")
+    expect(#mock.errors()).toBe(0)
+    local lines = mock.printed()
+    local text = ""
+    for _, line in ipairs(lines) do text = text .. tostring(line) .. "\n" end
+    expect(text:find("probe: secrecy", 1, true) ~= nil).toBe(true)
+    expect(text:find("probe: dominant tree", 1, true) ~= nil).toBe(true)
+end
+
+-- agent asked to delete the following
+-- @test("core: events do not repeat work (spellbook misses are cached, bursts are rate-limited)")
+-- local function noRepeatedWork()
+--     local mano = _G.LibStub("Manometer-1.0")._ns.addon
+--     mock.slash("/mano spell Frostbolt") -- not learnable in the emulated spellbook: a permanent miss
+--     mock.slash("/mano perf reset")
+--     local started = GetTime()
+--     for _ = 1, 40 do -- one power event every 50 ms, like mana regen
+--         mock.fireEvent("UNIT_POWER_UPDATE", "player", "MANA")
+--         mock.waitSeconds(0.05)
+--     end
+--     local elapsed = GetTime() - started
+--     local stats: { scans: number, recomputes: number } = mano.stats
+--     expect(stats.scans <= 1).toBe(true)
+--     -- at most one recompute per 0.2 s of game time (plus the leading one), never one per event
+--     expect(stats.recomputes <= math.floor(elapsed / 0.2) + 2).toBe(true)
+--     expect(stats.recomputes < 40).toBe(true)
+--     expect(#mock.errors()).toBe(0)
+-- end
+
+@test("core: a family stored by an older build (id, link or [name (Rank n)]) is read as the spell's name")
+local function legacyFamily()
+    local mano = _G.LibStub("Manometer-1.0")._ns.addon
+    expect(mano:NormalizeFamily("[Eclair de givre (Rang 7)]")).toBe("Eclair de givre")
+    expect(mano:NormalizeFamily("Fireball")).toBe("Fireball")
+    expect(mano:NormalizeFamily(nil)).toBe(nil)
+end
+
+@test("core: /mano perf reports the counters")
+local function perfCommand()
+    mock.slash("/mano perf")
+    expect(#mock.errors()).toBe(0)
+    local text = ""
+    for _, line in ipairs(mock.printed()) do text = text .. tostring(line) .. "\n" end
+    expect(text:find("perf:", 1, true) ~= nil).toBe(true)
+end
+
+@test("core: /mano mode, spell and rank drive the monospell profile; bad input changes nothing")
+local function monospellCommands()
+    local profile = _G.LibStub("Manometer-1.0")._ns.addon.db.profile
+    expect(profile.mode).toBe("mono")
+
+    mock.slash("/mano spell Arcane Missiles")
+    expect(profile.mono.family).toBe("Arcane Missiles")
+    mock.slash("/mano rank -1")
+    expect(profile.mono.cap.minus).toBe(1)
+    mock.slash("/mano rank nonsense")
+    expect(profile.mono.cap.minus).toBe(1)
+    mock.slash("/mano mode advanced")
+    expect(profile.mode).toBe("advanced")
+    mock.slash("/mano mode bogus")
+    expect(profile.mode).toBe("advanced")
+    mock.slash("/mano spell auto")
+    expect(profile.mono.family).toBe(nil)
+    mock.slash("/mano rank auto")
+    expect(profile.mono.cap).toBe(nil)
+    expect(#mock.errors()).toBe(0)
+end

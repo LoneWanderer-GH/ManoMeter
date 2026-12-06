@@ -1,0 +1,76 @@
+-- The Blizzard mana bar honours the display options (the shared renderer re-reads them on MANOMETER_OPTIONS_CHANGED).
+import test, expect, config from "wowlua:test"
+
+config({ profile = "mage" })
+
+local function visibleTextures(bar: any): number
+    local n = 0
+    for _, child in ipairs({ bar:GetChildren() }) do
+        for _, region in ipairs({ child:GetRegions() }) do
+            if region:IsObjectType("Texture") and region:IsShown() then n = n + 1 end
+        end
+    end
+    return n
+end
+
+local function labels(bar: any): string
+    local out = ""
+    for _, child in ipairs({ bar:GetChildren() }) do
+        for _, region in ipairs({ child:GetRegions() }) do
+            if region:IsObjectType("FontString") then out = out .. (region:GetText() or "") end
+        end
+    end
+    return out
+end
+
+local function show(): any
+    local API = _G.LibStub("Manometer-1.0")
+    local snap: any = { valid = true, cost = 300, maxMana = 3000, raw = 7, regen = 2, procs = 0, consumables = 0, total = 9 }
+    API.GetSnapshot = function() return snap end
+    API.callbacks:Fire("MANOMETER_UPDATE", snap)
+    return API
+end
+
+@test("display: ticks and count can be switched off and on")
+local function toggles()
+    local API = show()
+    local bar = PlayerFrame_GetManaBar()
+    local profile: any = API:GetDB().profile
+
+    -- Blizzard's own frames under the bar carry textures too: count relative to the bar without ticks.
+    profile.display.ticks = false
+    API:Reconfigure()
+    local baseline = visibleTextures(bar)
+    expect(labels(bar):find("7+2=9", 1, true) ~= nil).toBe(true)
+
+    profile.display.ticks = true
+    API:Reconfigure()
+    expect(visibleTextures(bar)).toBe(baseline + 10)
+
+    profile.display.text = false
+    API:Reconfigure()
+    expect(labels(bar):find("7+2=9", 1, true)).toBe(nil)
+    expect(visibleTextures(bar)).toBe(baseline + 10)
+
+    profile.display.text = true
+    API:Reconfigure()
+    expect(labels(bar):find("7+2=9", 1, true) ~= nil).toBe(true)
+end
+
+@test("display: ticks closer together than the smallest distance are not drawn")
+local function minSpacing()
+    local API = show()
+    local bar = PlayerFrame_GetManaBar()
+    local profile: any = API:GetDB().profile
+
+    profile.display.ticks = false
+    API:Reconfigure()
+    local baseline = visibleTextures(bar)
+    profile.display.ticks = true
+    profile.display.minSpacing = 1000 -- wider than any bar
+    API:Reconfigure()
+    expect(visibleTextures(bar)).toBe(baseline)
+    profile.display.minSpacing = 3
+    API:Reconfigure()
+    expect(visibleTextures(bar)).toBe(baseline + 10)
+end

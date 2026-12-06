@@ -1,0 +1,28 @@
+package-as: Manometer
+
+move-folders:
+  Manometer/Manometer_Bar: Manometer_Bar
+
+externals:
+  libs/Ace3: https://github.com/WoWUIDev/Ace3.git
+  libs/LibDataBroker-1.1: https://github.com/tekkub/libdatabroker-1-1.git
+
+# Embed only what a feature uses (D-005); the Ace3 checkout carries more.
+ignore:
+  - README.md
+  - docs
+  - tests
+  - addon-tooling
+  - wowlua.json
+  - wowlua.lock
+  - libs/Ace3/AceBucket-3.0
+  - libs/Ace3/AceComm-3.0
+  - libs/Ace3/AceConfig-3.0
+  - libs/Ace3/AceGUI-3.0
+  - libs/Ace3/AceHook-3.0
+  - libs/Ace3/AceLocale-3.0
+  - libs/Ace3/AceSerializer-3.0
+  - libs/Ace3/AceTab-3.0
+  - libs/Ace3/AceTimer-3.0
+  - libs/Ace3/AceDBOptions-3.0
+  - libs/Ace3/tests

@@ -1,0 +1,124 @@
+-- The tick overlay on the player mana bar, driven by a faked snapshot (the core is loaded as a separate addon).
+import test, expect, config from "wowlua:test"
+
+config({ profile = "mage" }) -- the decoration only draws on a bar that shows mana
+
+local function visibleTextures(bar: any): number
+    local n = 0
+    for _, child in ipairs({ bar:GetChildren() }) do
+        for _, region in ipairs({ child:GetRegions() }) do
+            if region:IsObjectType("Texture") and region:IsShown() then n = n + 1 end
+        end
+    end
+    return n
+end
+
+@test("bar: one tick per affordable cast on the player mana bar")
+local function ticksPerCast()
+    local API = _G.LibStub("Manometer-1.0")
+    local snap: any = { valid = false, reason = "secret" }
+    API.GetSnapshot = function() return snap end
+    API.callbacks:Fire("MANOMETER_UPDATE", snap)
+
+    -- Blizzard's own frames under the bar carry visible textures too: count relative to the bar without ticks.
+    local bar = PlayerFrame_GetManaBar()
+    local baseline = visibleTextures(bar)
+
+    snap = { valid = true, cost = 300, maxMana = 3000, raw = 7, regen = 2, procs = 0, consumables = 0, total = 9 }
+    API.callbacks:Fire("MANOMETER_UPDATE", snap)
+    expect(visibleTextures(bar)).toBe(baseline + 10)
+
+    snap = { valid = false, reason = "secret" }
+    API.callbacks:Fire("MANOMETER_UPDATE", snap)
+    expect(visibleTextures(bar)).toBe(baseline)
+
+    -- Partial snapshot (current mana secret): ticks still drawn, no raw count to light them with, no error.
+    snap = { valid = true, partial = true, cost = 300, maxMana = 3000, max = 10 }
+    API.callbacks:Fire("MANOMETER_UPDATE", snap)
+    expect(visibleTextures(bar)).toBe(baseline + 10)
+end
+
+-- The ticks are the 1 px wide textures of the overlay frame (Blizzard's own textures may carry secret alphas: skipped).
+local function tickAlphas(bar: any): number[]
+    local alphas: number[] = {}
+    for _, child in ipairs({ bar:GetChildren() }) do
+        for _, region in ipairs({ child:GetRegions() }) do
+            if region:IsObjectType("Texture") and region:IsShown() and region:GetWidth() == 1 then
+                local alpha = region:GetAlpha()
+                if not issecretvalue(alpha) then alphas[#alphas + 1] = alpha end
+            end
+        end
+    end
+    return alphas
+end
+
+@test("bar: with hidden mana the game's curves light the ticks and follow every power event")
+local function hiddenMana()
+    local API = _G.LibStub("Manometer-1.0")
+    local ns = API._ns
+    local G: any = _G
+
+    -- A fake engine: UnitPowerPercent evaluates a step curve on a known mana, as the game does on the secret one.
+    local mana, maxMana = 1000, 3000
+    local function fakeCurve(): any
+        local curve: any = { points = {} }
+        function curve:SetType() end
+        function curve:AddPoint(x: number, y: number) self.points[#self.points + 1] = { x, y } end
+        return curve
+    end
+    local saved: any = { curve = G.C_CurveUtil, strings = G.C_StringUtil, percent = G.UnitPowerPercent, enum = G.Enum.LuaCurveType }
+    G.C_CurveUtil = { CreateCurve = fakeCurve }
+    G.Enum.LuaCurveType = { Step = 1 }
+    G.C_StringUtil = {
+        TruncateWhenZero = function(n: number): string return n == 0 and "" or tostring(math.floor(n)) end,
+        WrapString = function(infix: string, prefix: string?, suffix: string?): string
+            return infix == "" and "" or (prefix or "") .. infix .. (suffix or "")
+        end,
+    }
+    G.UnitPowerPercent = function(_unit: string, _power: any, _unmodified: boolean, curve: any): number
+        local y = 0
+        for _, p in ipairs(curve.points) do
+            if p[1] <= mana / maxMana then y = p[2] end
+        end
+        return y
+    end
+    ns.Percent.Reset()
+    ns.Percent.failure = nil
+
+    local snap: any = { valid = true, partial = true, cost = 300, maxMana = maxMana, castTime = 1.5, regenPerSecond = 0, max = 10 }
+    API.GetSnapshot = function() return snap end
+    -- A bar of its own: ticks that already received a real secret alpha (above, in the emulator) would keep reading secret.
+    local bar: any = CreateFrame("StatusBar", nil, UIParent)
+    bar:SetSize(300, 20)
+    bar:SetPoint("CENTER")
+    bar:Show()
+    local deco = _G.LibStub("ManometerTicks-1.0"):Attach(bar, { noText = true })
+    API.callbacks:Fire("MANOMETER_UPDATE", snap)
+    local function litTicks(): number
+        local lit = 0
+        for _, alpha in ipairs(tickAlphas(bar)) do
+            if math.abs(alpha - API.TICK_ALPHA.lit) < 0.01 then lit = lit + 1 end -- the engine stores 8-bit alphas
+        end
+        return lit
+    end
+    expect(#tickAlphas(bar)).toBe(10)
+    expect(litTicks()).toBe(3) -- 1000 mana: three casts of 300
+
+    mana = 2000
+    API.callbacks:Fire("MANOMETER_POWER_CHANGED")
+    expect(litTicks()).toBe(6)
+    mana = 250
+    API.callbacks:Fire("MANOMETER_POWER_CHANGED")
+    expect(litTicks()).toBe(0)
+
+    -- A failing curve API gives the path up: plain drawing, every tick lit, no error.
+    G.UnitPowerPercent = function(): number error("boom") end
+    API.callbacks:Fire("MANOMETER_POWER_CHANGED")
+    expect(litTicks()).toBe(10)
+
+    deco:Detach()
+    G.C_CurveUtil, G.C_StringUtil, G.UnitPowerPercent, G.Enum.LuaCurveType =
+        saved.curve, saved.strings, saved.percent, saved.enum
+    ns.Percent.Reset()
+    ns.Percent.failure = nil
+end

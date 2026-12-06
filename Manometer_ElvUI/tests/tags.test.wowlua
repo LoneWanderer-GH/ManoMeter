@@ -1,0 +1,139 @@
+-- ElvUI tags and ElvUI's options page, on a faked ElvUI: E:AddTag / E:AddTagInfo record what is registered, and a faked
+-- LibElvUIPlugin-1.0 hands back the options callback that ElvUI would run when its options load.
+import test, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "mage" })
+
+local API = _G.LibStub("Manometer-1.0")
+
+local tags: any = {}
+local infos: any = {}
+local pluginCallback: any = nil
+local updates = 0
+
+local E: any = { Options = { args = {} } }
+function E:AddTag(name: string, events: string, func: any) tags[name] = { events = events, func = func } end
+function E:AddTagInfo(name: string, category: string, description: string, order: number)
+    infos[name] = { category = category, description = description, order = order }
+end
+
+-- LibElvUIPlugin-1.0 stand-in
+local Plugin: any = _G.LibStub:NewLibrary("LibElvUIPlugin-1.0", 1)
+function Plugin:RegisterPlugin(name: string, callback: any)
+    pluginCallback = { name = name, callback = callback }
+end
+
+local function snapshot(fields: any): any
+    local snap: any = { valid = true, family = "Frostbolt", rank = 7, cost = 160, max = 17, context = "solo", spec = "frost" }
+    for key, value in pairs(fields) do snap[key] = value end
+    API.GetSnapshot = function() return snap end
+    return snap
+end
+
+local function tag(name: string, unit: string): string
+    return tags[name].func(unit)
+end
+
+@test("tags: every tag is registered with ElvUI, with a description in the Manometer category")
+local function registered()
+    _G["ElvUI"] = { E }
+    _G["ElvUF_Player"] = { UpdateTags = function() updates = updates + 1 end }
+    mock.fireEvent("PLAYER_ENTERING_WORLD", false, false)
+
+    local names = {
+        "manometer:casts", "manometer:summary", "manometer:raw", "manometer:regen", "manometer:total", "manometer:max",
+        "manometer:full", "manometer:cost", "manometer:spell", "manometer:rank", "manometer:stacks", "manometer:context",
+    }
+    for _, name in ipairs(names) do
+        expect(tags[name] ~= nil).toBe(true)
+        expect(infos[name].category).toBe("Manometer")
+        expect(#infos[name].description > 0).toBe(true)
+    end
+    expect(tags["manometer:casts"].events:find("UNIT_POWER_UPDATE", 1, true) ~= nil).toBe(true)
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("tags: the numbers of a full snapshot")
+local function fullSnapshot()
+    snapshot({ raw = 7, regen = 2, procs = 0, consumables = 0, total = 9, totalFull = 20 })
+    expect(tag("manometer:casts", "player")).toBe("9")
+    expect(tag("manometer:summary", "player")).toBe("7+2=9")
+    expect(tag("manometer:raw", "player")).toBe("7")
+    expect(tag("manometer:regen", "player")).toBe("2")
+    expect(tag("manometer:total", "player")).toBe("9")
+    expect(tag("manometer:max", "player")).toBe("17")
+    expect(tag("manometer:full", "player")).toBe("20")
+    expect(tag("manometer:cost", "player")).toBe("160")
+    expect(tag("manometer:spell", "player")).toBe("Frostbolt")
+    expect(tag("manometer:rank", "player")).toBe("7")
+    expect(tag("manometer:stacks", "player")).toBe("")
+    expect(tag("manometer:context", "player")).toBe("solo")
+end
+
+@test("tags: while the game hides current mana, the counts come from its curves and the rest from the snapshot")
+local function partialSnapshot()
+    snapshot({ partial = true, max = 21, totalFull = 27, raw = nil, regen = nil, total = nil })
+    -- the fake snapshot has no cost or pool: no curves, so the mana-dependent tags are honestly empty
+    expect(tag("manometer:casts", "player")).toBe("")
+    expect(tag("manometer:summary", "player")).toBe("max 21")
+    expect(tag("manometer:raw", "player")).toBe("")
+    expect(tag("manometer:total", "player")).toBe("")
+    expect(tag("manometer:max", "player")).toBe("21")
+    expect(tag("manometer:full", "player")).toBe("27")
+
+    local A: any = API
+    local hasCounts, secretText = A.HasSecretCounts, A.GetSecretText
+    A.HasSecretCounts = function(): boolean return true end
+    A.GetSecretText = function(_self: any, which: string): string return "game:" .. which end
+    for _, which in ipairs({ "casts", "summary", "raw", "regen", "total" }) do
+        expect(tag("manometer:" .. which, "player")).toBe("game:" .. which)
+    end
+    expect(tag("manometer:max", "player")).toBe("21") -- does not depend on current mana
+    expect(tag("manometer:casts", "target")).toBe("")
+    A.HasSecretCounts, A.GetSecretText = hasCounts, secretText
+end
+
+@test("tags: stacks of a stacking-cost spell, and infinity as inf")
+local function stacksAndInfinity()
+    snapshot({ raw = 4, regen = math.huge, procs = 0, consumables = 0, total = math.huge, totalFull = 8, stacks = 2 })
+    expect(tag("manometer:stacks", "player")).toBe("2")
+    expect(tag("manometer:total", "player")).toBe("inf")
+end
+
+@test("tags: empty on other units and without a valid snapshot")
+local function emptyCases()
+    snapshot({ raw = 7, regen = 2, procs = 0, consumables = 0, total = 9, totalFull = 20 })
+    expect(tag("manometer:casts", "target")).toBe("")
+    expect(tag("manometer:summary", "party1")).toBe("")
+    API.GetSnapshot = function(): any return { valid = false, reason = "secret" } end
+    expect(tag("manometer:casts", "player")).toBe("")
+    API.GetSnapshot = function(): any return nil end
+    expect(tag("manometer:casts", "player")).toBe("")
+end
+
+@test("tags: the player frame's texts are refreshed when the snapshot changes")
+local function refreshesTexts()
+    local before = updates
+    API.callbacks:Fire("MANOMETER_UPDATE", snapshot({ raw = 1, regen = 0, procs = 0, consumables = 0, total = 1, totalFull = 5 }))
+    expect(updates).toBe(before + 1)
+end
+
+@test("options page: registered through LibElvUIPlugin, with the settings pages and the list of tags")
+local function optionsPage()
+    expect(pluginCallback.name).toBe("Manometer_ElvUI")
+    pluginCallback.callback()
+
+    local page: any = E.Options.args.manometer
+    expect(page.type).toBe("group")
+    for _, key in ipairs({ "general", "spell", "contexts", "display", "tags" }) do
+        expect(page.args[key] ~= nil).toBe(true)
+    end
+    expect(page.args.profiles).toBe(nil) -- ElvUI has its own profile system
+
+    local list = page.args.tags.args
+    for _, name in ipairs({ "manometer:casts", "manometer:summary", "manometer:stacks" }) do
+        expect(list[name].get()).toBe("[" .. name .. "]")
+        expect(list[name .. ":info"].name ~= "").toBe(true)
+    end
+end

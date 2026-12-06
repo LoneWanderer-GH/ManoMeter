@@ -1,0 +1,60 @@
+-- The core API options UIs rely on: display settings, spell resolution, reconfiguration, profile changes.
+import test, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "mage" })
+
+local API = _G.LibStub("Manometer-1.0")
+local mano = API._ns.addon
+local listener = {}
+local changes = 0
+API.RegisterCallback(listener, "MANOMETER_OPTIONS_CHANGED", function() changes = changes + 1 end)
+
+@test("api: the display settings default to ticks and text on, 3 px apart")
+local function displayDefaults()
+    local display = API:GetDisplay()
+    expect(display.ticks).toBe(true)
+    expect(display.text).toBe(true)
+    expect(display.elvuiText).toBe(false) -- ElvUI's own text fields take the tags instead
+    expect(display.minSpacing).toBe(3)
+end
+
+@test("api: a spell name, a bracketed name with its rank, or blank input resolve (or not)")
+local function resolveSpell()
+    expect(API:ResolveSpell("Fireball")).toBe("Fireball")
+    expect(API:ResolveSpell("[Eclair de givre (Rang 7)]")).toBe("Eclair de givre")
+    local name, why = API:ResolveSpell("   ")
+    expect(name).toBe(nil)
+    expect(why).toBe("empty")
+end
+
+@test("api: Reconfigure forgets the spellbook state and tells the displays")
+local function reconfigure()
+    mano.rankCache["Fireball"] = { ranks = {} }
+    local before = changes
+    API:Reconfigure()
+    expect(next(mano.rankCache)).toBe(nil)
+    expect(changes).toBe(before + 1)
+end
+
+@test("api: switching, copying or resetting a profile reconfigures too")
+local function profileChanges()
+    local db = API:GetDB()
+    local before = changes
+    db:SetProfile("Second")
+    expect(changes).toBe(before + 1)
+    db:CopyProfile("Default")
+    expect(changes).toBe(before + 2)
+    db:ResetProfile()
+    expect(changes).toBe(before + 3)
+    db:SetProfile("Default")
+end
+
+@test("api: /mano options says so when the options addon is not loaded")
+local function optionsWithoutAddon()
+    mock.slash("/mano options")
+    expect(#mock.errors()).toBe(0)
+    local text = ""
+    for _, line in ipairs(mock.printed()) do text = text .. tostring(line) .. "\n" end
+    expect(text:find("Manometer_Options", 1, true) ~= nil).toBe(true)
+end

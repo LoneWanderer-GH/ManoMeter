@@ -1,0 +1,230 @@
+-- Unit tests of the pure modules, reached through the addon's namespace (API._ns).
+import test, cases, expect, config from "wowlua:test"
+
+config({ profile = "mage" })
+
+local ns = _G.LibStub("Manometer-1.0")._ns
+local Calc = ns.Calc
+local Context = ns.Context
+local Resolver = ns.Resolver
+local Seed = ns.Seed
+
+local function simulate(mana: number, cost: number, t: number, regen: number): number
+    local n = 0
+    while mana + 1e-9 >= cost and n < 10000 do
+        mana = mana - cost + regen * t
+        n = n + 1
+    end
+    return n
+end
+
+@test("C1/C2: casts from max and current mana")
+local function castsMaxRaw()
+    expect(Calc.CastsMax(1000, 100)).toBe(10)
+    expect(Calc.CastsMax(1099, 100)).toBe(10)
+    expect(Calc.CastsRaw(250, 100)).toBe(2)
+    expect(Calc.CastsRaw(0.3, 0.1)).toBe(3)
+    expect(Calc.CastsRaw(50, 0)).toBe(math.huge)
+end
+
+@cases({
+    { 1000, 100, 1.5, 10 }, { 1000, 100, 2.5, 20 }, { 99, 100, 1.5, 10 },
+    { 4000, 340, 3, 40 }, { 777, 55, 1.5, 7.5 }, { 100, 100, 1.5, 0 },
+})
+@test("C3: casts with regen match a brute-force simulation")
+local function castsRegenSimulation(mana: number, cost: number, t: number, regen: number)
+    expect(Calc.CastsRegen(mana, cost, t, regen)).toBe(simulate(mana, cost, t, regen))
+end
+
+@test("C3: sustainable and impossible cases")
+local function castsRegenEdges()
+    expect(Calc.CastsRegen(1000, 100, 2, 60)).toBe(math.huge)
+    expect(Calc.CastsRegen(50, 100, 2, 60)).toBe(0)
+end
+
+@test("C4: free-cast chances")
+local function procs()
+    expect(Calc.CombineProcChances({})).toBe(0)
+    expect(math.abs(Calc.CombineProcChances({ 0.1, 0.1 }) - 0.19) < 1e-12).toBe(true)
+    expect(Calc.CombineProcChances({ 1 })).toBe(0.99)
+    expect(Calc.PessimisticFreeChance(0, 10)).toBe(0)
+    expect(Calc.PessimisticFreeChance(0.1, 100) < 0.1).toBe(true)
+end
+
+@test("C6: the breakdown sums to the total")
+local function breakdown()
+    local b = Calc.Breakdown({ mana = 1000, maxMana = 2000, cost = 100, castTime = 1.5, regen = 10, freeChance = 0.1 })
+    expect(b.valid).toBe(true)
+    expect(b.raw + b.regen + b.procs + b.consumables).toBe(b.total)
+    expect(b.max).toBe(20)
+    expect(b.totalFull >= b.total).toBe(true)
+    expect(Calc.Breakdown({ mana = 1, maxMana = 1, cost = 0, castTime = 1.5, regen = 0 }).valid).toBe(false)
+    local c = Calc.Breakdown({ mana = 100, maxMana = 200, cost = 100, castTime = 1.5, regen = 0, extraMana = 200 })
+    expect(c.consumables).toBe(2)
+end
+
+@test("C8: ticks sit at k x cost")
+local function ticks()
+    local t = Calc.TickFractions(340, 4000)
+    expect(#t).toBe(11)
+    expect(t[1]).toBe(340 / 4000)
+    expect(t[11]).toBe(3740 / 4000)
+    expect(#Calc.TickFractions(0, 4000)).toBe(0)
+    local api = _G.LibStub("Manometer-1.0")
+    expect(#api:GetTickFractions({ valid = true, cost = 340, maxMana = 4000 })).toBe(11)
+    expect(#api:GetTickFractions({ valid = false })).toBe(0)
+end
+
+@test("contexts: instances, groups, pvp")
+local function contexts()
+    expect(Context.Detect({ inInstance = true, instanceType = "party", groupSize = 5 })).toBe("party-5")
+    expect(Context.Detect({ inInstance = true, instanceType = "raid", maxPlayers = 25, groupSize = 25 })).toBe("raid-25")
+    expect(Context.Detect({ inInstance = true, instanceType = "raid", maxPlayers = 40, groupSize = 40 })).toBe("raid-40")
+    local fallback, note = Context.Detect({ inInstance = true, instanceType = "raid", maxPlayers = 0, groupSize = 18 })
+    expect(fallback).toBe("raid-20")
+    expect(note).toBe("fallback-bucket")
+    expect(Context.Detect({ inInstance = false, instanceType = "none", inRaid = true, groupSize = 15 })).toBe("raid-world")
+    expect(Context.Detect({ inInstance = false, instanceType = "none", groupSize = 3 })).toBe("party-world")
+    expect(Context.Detect({ inInstance = false, instanceType = "none", groupSize = 0 })).toBe("solo")
+    expect(Context.Detect({ inInstance = true, instanceType = "pvp", groupSize = 10 })).toBe(nil)
+end
+
+@test("contexts: raid-world inherits the nearest raid override")
+local function overrides()
+    expect(Context.ResolveOverride({ ["raid-10"] = "ten" }, "raid-world", 12)).toBe("ten")
+    expect(Context.ResolveOverride({ ["raid-10"] = "ten", ["raid-world"] = "own" }, "raid-world", 12)).toBe("own")
+    expect(Context.ResolveOverride({}, "solo", 1)).toBe(nil)
+end
+
+@test("ranks: auto, cap, minus, override")
+local function ranks()
+    local list = { { id = 30, rank = 3 }, { id = 10, rank = 1 }, { id = 20, rank = 2 }, { id = 40, rank = 4 } }
+    local known = function(id: number): boolean return id <= 30 end
+    local learned = Resolver.LearnedRanks(list, known)
+    expect(#learned).toBe(3)
+    expect(learned[1].rank).toBe(1)
+    expect(Resolver.PickRank(learned, nil).rank).toBe(3)
+    expect(Resolver.PickRank(learned, { rank = 2 }).rank).toBe(2)
+    expect(Resolver.PickRank(learned, { rank = 9 }).rank).toBe(3)
+    expect(Resolver.PickRank(learned, { minus = 1 }).rank).toBe(2)
+    expect(Resolver.PickRank(learned, { minus = 9 }).rank).toBe(1)
+    expect(Resolver.PickRank({}, nil)).toBe(nil)
+
+    local families = { Frostbolt = list, Fireball = { { id = 5, rank = 1 } } }
+    expect(Resolver.Resolve(families, known, "Frostbolt", { rank = 1 }, nil).rank).toBe(1)
+    expect(Resolver.Resolve(families, known, "Frostbolt", { rank = 1 }, { enabled = true, cap = { rank = 2 } }).rank).toBe(2)
+    local entry, family = Resolver.Resolve(families, known, "Frostbolt", nil, { enabled = true, family = "Fireball" })
+    expect(entry.id).toBe(5)
+    expect(family).toBe("Fireball")
+    expect(Resolver.Resolve(families, known, "Frostbolt", nil, { enabled = false, family = "Fireball" }).rank).toBe(3)
+end
+
+@test("seed: mage offense only")
+local function seed()
+    expect(Seed.Lookup("MAGE", "offense", "raid-25").primary).toBe("Frostbolt")
+    expect(Seed.Lookup("MAGE", "heal", "solo")).toBe(nil)
+end
+
+@test("seed: per-spec dominant spell (arcane stacks), unknown spec falls back")
+local function seedSpecs()
+    expect(Seed.Lookup("MAGE", "offense", "solo", "frost").primary).toBe("Frostbolt")
+    expect(Seed.Lookup("MAGE", "offense", "solo", "fire").primary).toBe("Fireball")
+    expect(Seed.Lookup("MAGE", "offense", "solo", "arcane").primary).toBe("Arcane Blast")
+    expect(Seed.Lookup("MAGE", "offense", "solo", "arcane").stacking.maxStacks).toBe(4)
+    expect(Seed.Lookup("MAGE", "offense", "solo", "frost").stacking).toBe(nil)
+    expect(Seed.Lookup("MAGE", "offense", "solo", "no-such-spec").primary).toBe("Frostbolt")
+    expect(Seed.Lookup("MAGE", "offense", "solo", "fire").secondary[1].family).toBe("Scorch")
+    expect(Seed.Lookup("MAGE", "offense", "solo", "frost").secondary[1].family).toBe("Ice Lance")
+    expect(Seed.Lookup("WARRIOR", "offense", "solo", nil)).toBe(nil)
+end
+
+@test("seed: talent tree index maps to a spec key")
+local function seedTreeOrder()
+    expect(Seed.SpecKey("MAGE", 1)).toBe("arcane")
+    expect(Seed.SpecKey("MAGE", 2)).toBe("fire")
+    expect(Seed.SpecKey("MAGE", 3)).toBe("frost")
+    expect(Seed.SpecKey("MAGE", 4)).toBe(nil)
+    expect(Seed.SpecKey("MAGE", nil)).toBe(nil)
+    expect(Seed.SpecKey("WARRIOR", 1)).toBe(nil)
+end
+
+@test("monospell: mono applies one spell everywhere, advanced adds per-context overrides")
+local function monospell()
+    local override = { enabled = true, family = "Fireball", cap = { rank = 2 } }
+
+    -- mono (default): the seed's dominant spell, overrides ignored
+    local family, cap = Resolver.Select({}, "Frostbolt", override)
+    expect(family).toBe("Frostbolt")
+    expect(cap).toBe(nil)
+
+    -- mono with the user's own spell and rank
+    family, cap = Resolver.Select({ mode = "mono", mono = { family = "Arcane Missiles", cap = { minus = 1 } } }, "Frostbolt", override)
+    expect(family).toBe("Arcane Missiles")
+    expect(cap.minus).toBe(1)
+
+    -- advanced: an enabled override wins in its context, the mono selection applies elsewhere
+    local profile = { mode = "advanced", mono = { cap = { rank = 5 } } }
+    family, cap = Resolver.Select(profile, "Frostbolt", override)
+    expect(family).toBe("Fireball")
+    expect(cap.rank).toBe(2)
+    family, cap = Resolver.Select(profile, "Frostbolt", nil)
+    expect(family).toBe("Frostbolt")
+    expect(cap.rank).toBe(5)
+    family, cap = Resolver.Select(profile, "Frostbolt", { enabled = false, family = "Fireball" })
+    expect(family).toBe("Frostbolt")
+
+    -- no seed row (arcane) and no user pick: nothing selected
+    family = Resolver.Select({ mode = "mono" }, nil, nil)
+    expect(family).toBe(nil)
+end
+
+@cases({
+    { "auto", true }, { "AUTO", true }, { "5", true }, { "-2", true }, { "0", false }, { "", false }, { "x", false }, { "1.5", false },
+})
+@test("monospell: rank argument parsing")
+local function parseCap(text: string, ok: boolean)
+    local _, parsed = Resolver.ParseCap(text)
+    expect(parsed).toBe(ok)
+end
+
+@test("monospell: rank argument values")
+local function parseCapValues()
+    expect(Resolver.ParseCap("auto")).toBe(nil)
+    expect(Resolver.ParseCap("5").rank).toBe(5)
+    expect(Resolver.ParseCap("-2").minus).toBe(2)
+end
+
+@test("monospell: spell argument is a link, an id or a name in any locale")
+local function parseSpellArg()
+    expect(Resolver.ParseSpellArg("|cff71d5ff|Hspell:10179:0|h[Frostbolt(Rank 7)]|h|r").id).toBe(10179)
+    expect(Resolver.ParseSpellArg("116").id).toBe(116)
+    expect(Resolver.ParseSpellArg("Arcane Missiles").name).toBe("Arcane Missiles")
+    expect(Resolver.ParseSpellArg("[Eclair de givre (Rang 7)]").name).toBe("Eclair de givre")
+    expect(Resolver.ParseSpellArg("Eclair de givre (Rang 7)").name).toBe("Eclair de givre")
+    expect(Resolver.ParseSpellArg("  Fireball  ").name).toBe("Fireball")
+    expect(Resolver.ParseSpellArg("")).toBe(nil)
+    expect(Resolver.ParseSpellArg("[ ]")).toBe(nil)
+end
+
+@test("seed: the dominant talent tree is the one with most points (a tie or no points: none)")
+local function dominantTree()
+    expect(Seed.DominantTree({ { index = 1, points = 3 }, { index = 2, points = 8 }, { index = 3, points = 31 } })).toBe(3)
+    expect(Seed.DominantTree({ { index = 1, points = 31 }, { index = 2, points = 8 }, { index = 3, points = 3 } })).toBe(1)
+    expect(Seed.DominantTree({ { index = 1, points = 10 }, { index = 2, points = 10 }, { index = 3, points = 2 } })).toBe(nil)
+    expect(Seed.DominantTree({ { index = 1, points = 0 }, { index = 2, points = 0 } })).toBe(nil)
+    expect(Seed.DominantTree({})).toBe(nil)
+end
+
+@test("C6 degraded: secret current mana still gives the max count and the ticks")
+local function breakdownMax()
+    local b = Calc.BreakdownMax({ maxMana = 3000, cost = 300, castTime = 1.5, regen = 10 })
+    expect(b.valid).toBe(true)
+    expect(b.partial).toBe(true)
+    expect(b.max).toBe(10)
+    expect(b.totalFull).toBe(Calc.CastsRegen(3000, 300, 1.5, 10))
+    expect(b.raw).toBe(nil)
+    expect(#Calc.TickFractions(b.cost, 3000)).toBe(10)
+    expect(Calc.BreakdownMax({ maxMana = 3000, cost = 300 }).totalFull).toBe(nil)
+    expect(Calc.BreakdownMax({ maxMana = 3000, cost = 0 }).valid).toBe(false)
+    expect(Calc.BreakdownMax({ maxMana = 0, cost = 300 }).valid).toBe(false)
+end

@@ -1,0 +1,127 @@
+-- Manometer_ElvUI on a faked ElvUI: the player frame ElvUF_Player with a Power StatusBar, and the UnitFrames module.
+-- The core is loaded as a separate addon (see test.addons); the snapshot is faked like in the Blizzard bar test.
+import test, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "mage" }) -- the decoration only draws on a bar that shows mana
+
+local function visibleTextures(bar: any): number
+    local n = 0
+    for _, child in ipairs({ bar:GetChildren() }) do
+        for _, region in ipairs({ child:GetRegions() }) do
+            if region:IsObjectType("Texture") and region:IsShown() then n = n + 1 end
+        end
+    end
+    return n
+end
+
+-- The first visible tick's anchor on the bar: relative point and x offset.
+local function firstTickAnchor(bar: any): any
+    for _, child in ipairs({ bar:GetChildren() }) do
+        for _, region in ipairs({ child:GetRegions() }) do
+            if region:IsObjectType("Texture") and region:IsShown() then
+                local _, _, relativePoint, x = region:GetPoint(1)
+                return { relativePoint = relativePoint, x = x }
+            end
+        end
+    end
+    return nil
+end
+
+local function showSnapshot(valid: boolean)
+    local API = _G.LibStub("Manometer-1.0")
+    local snap: any = valid
+        and { valid = true, cost = 300, maxMana = 3000, raw = 7, regen = 2, procs = 0, consumables = 0, total = 9 }
+        or { valid = false, reason = "secret" }
+    API.GetSnapshot = function() return snap end
+    API.callbacks:Fire("MANOMETER_UPDATE", snap)
+end
+
+local function newPowerBar(parent: any, width: number): any
+    local bar: any = CreateFrame("StatusBar", nil, parent)
+    bar:SetSize(width, 12)
+    bar:SetPoint("CENTER")
+    return bar
+end
+
+@test("elvui: nothing happens without ElvUI's player frame")
+local function withoutElvUI()
+    mock.fireEvent("PLAYER_ENTERING_WORLD", false, false)
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("elvui: one tick per affordable cast on ElvUI's player power bar, hidden when the snapshot is invalid")
+local function ticksOnPowerBar()
+    local frame: any = CreateFrame("Frame", "ElvUF_Player", UIParent)
+    local power = newPowerBar(frame, 200)
+    frame.Power = power
+    mock.fireEvent("PLAYER_ENTERING_WORLD", false, false)
+
+    showSnapshot(true)
+    expect(visibleTextures(power)).toBe(10)
+    showSnapshot(false)
+    expect(visibleTextures(power)).toBe(0)
+end
+
+@test("elvui: follows ElvUI when it rebuilds the power bar (UF:Configure_Power)")
+local function followsReconfigure()
+    local UF: any = {}
+    function UF:Configure_Power(_frame: any) end
+    local E: any = {}
+    function E:GetModule(_name: string, _silent: boolean): any return UF end
+    _G["ElvUI"] = { E }
+    mock.fireEvent("PLAYER_ENTERING_WORLD", false, false) -- installs the hook
+
+    local frame: any = _G["ElvUF_Player"]
+    local oldPower = frame.Power
+    local newPower = newPowerBar(frame, 150)
+    frame.Power = newPower
+    showSnapshot(true)
+    UF:Configure_Power(frame)
+
+    expect(visibleTextures(newPower)).toBe(10)
+    expect(visibleTextures(oldPower)).toBe(0)
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("elvui: the count text on the power bar is off unless asked for (ElvUI's own fields use the tags)")
+local function countTextOption()
+    local frame: any = _G["ElvUF_Player"]
+    local power = frame.Power
+    local function texts(): string
+        local out = ""
+        for _, child in ipairs({ power:GetChildren() }) do
+            for _, region in ipairs({ child:GetRegions() }) do
+                if region:IsObjectType("FontString") then out = out .. (region:GetText() or "") end
+            end
+        end
+        return out
+    end
+    local API = _G.LibStub("Manometer-1.0")
+    local profile: any = API:GetDB().profile
+
+    showSnapshot(true)
+    expect(texts()).toBe("")
+    profile.display.elvuiText = true
+    API:Reconfigure()
+    expect(texts():find("7+2=9", 1, true) ~= nil).toBe(true)
+    profile.display.elvuiText = false
+    API:Reconfigure()
+    expect(texts()).toBe("")
+end
+
+@test("elvui: ticks are mirrored when the power bar fills from the right")
+local function reverseFill()
+    local frame: any = _G["ElvUF_Player"]
+    local power = frame.Power
+    showSnapshot(true)
+    local normal = firstTickAnchor(power)
+    expect(normal.relativePoint).toBe("LEFT")
+    expect(normal.x > 0).toBe(true)
+
+    power:SetReverseFill(true)
+    showSnapshot(true)
+    local mirrored = firstTickAnchor(power)
+    expect(mirrored.relativePoint).toBe("RIGHT")
+    expect(mirrored.x < 0).toBe(true)
+end

@@ -1,0 +1,32 @@
+-- Work done per event, on a deterministic clock (mock.advanceTime moves GetTime() and runs the due timers).
+import test, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "mage" })
+
+@test("rate: power events at regen rate cost one recompute per 0.2 s, and no spellbook rescan")
+local function rateLimited()
+    local mano = _G.LibStub("Manometer-1.0")._ns.addon
+    mock.slash("/mano spell Frostbolt") -- not learnable in the emulated spellbook: a permanent miss
+    mock.advanceTime(1)
+    mock.slash("/mano perf reset")
+    for _ = 1, 40 do -- one power event every 50 ms for 2 s of game time
+        mock.fireEvent("UNIT_POWER_UPDATE", "player", "MANA")
+        mock.advanceTime(0.05)
+    end
+    local stats: { scans: number, recomputes: number } = mano.stats
+    expect(stats.scans <= 1).toBe(true)
+    expect(stats.recomputes <= 11).toBe(true) -- the leading one plus one per 0.2 s, never one per event (40)
+    expect(#mock.errors()).toBe(0)
+end
+
+@test("rate: a burst of events in one instant is one recompute")
+local function burstCoalesced()
+    local mano = _G.LibStub("Manometer-1.0")._ns.addon
+    mock.advanceTime(1)
+    mock.slash("/mano perf reset")
+    for _ = 1, 50 do mock.fireEvent("UNIT_POWER_UPDATE", "player", "MANA") end
+    mock.advanceTime(0.5)
+    local stats: { recomputes: number } = mano.stats
+    expect(stats.recomputes).toBe(1)
+end

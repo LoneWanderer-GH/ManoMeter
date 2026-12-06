@@ -1,0 +1,108 @@
+{
+  "$schema": "https://raw.githubusercontent.com/DomenikIrrgang/wowlua/main/schema/wowlua-0.1.json",
+  "package": {
+    "name": "manometer-options",
+    "version": "0.1.0",
+    "authors": [
+      "LoneWanderer-GH"
+    ],
+    "wowlua": "^0.13"
+  },
+  "addon": {
+    "name": "Manometer_Options",
+    "title": "Manometer: Options",
+    "notes": "Options panel for Manometer: in the game's options window, as a standalone window (/mano options), and as the options table other addons embed (ElvUI).",
+    "toc-extra": {
+      "X-License": "MIT"
+    }
+  },
+  "flavors": {
+    "camelot": {}
+  },
+  "addon-dependencies": {
+    "required": [
+      "Manometer"
+    ]
+  },
+  "build": {
+    "load-order": [
+      "libs/Ace3/LibStub/LibStub.lua",
+      "libs/Ace3/CallbackHandler-1.0/CallbackHandler-1.0.xml",
+      "libs/Ace3/AceGUI-3.0/AceGUI-3.0.xml",
+      "libs/Ace3/AceConfig-3.0/AceConfig-3.0.xml",
+      "libs/Ace3/AceDBOptions-3.0/AceDBOptions-3.0.xml",
+      "src/Options.lua",
+      "src/Panel.lua"
+    ],
+    "exclude": [
+      "libs/Ace3/AceAddon-3.0/**",
+      "libs/Ace3/AceAddon-3.0",
+      "libs/Ace3/AceBucket-3.0/**",
+      "libs/Ace3/AceBucket-3.0",
+      "libs/Ace3/AceComm-3.0/**",
+      "libs/Ace3/AceComm-3.0",
+      "libs/Ace3/AceConsole-3.0/**",
+      "libs/Ace3/AceConsole-3.0",
+      "libs/Ace3/AceDB-3.0/**",
+      "libs/Ace3/AceDB-3.0",
+      "libs/Ace3/AceEvent-3.0/**",
+      "libs/Ace3/AceEvent-3.0",
+      "libs/Ace3/AceHook-3.0/**",
+      "libs/Ace3/AceHook-3.0",
+      "libs/Ace3/AceLocale-3.0/**",
+      "libs/Ace3/AceLocale-3.0",
+      "libs/Ace3/AceSerializer-3.0/**",
+      "libs/Ace3/AceSerializer-3.0",
+      "libs/Ace3/AceTab-3.0/**",
+      "libs/Ace3/AceTab-3.0",
+      "libs/Ace3/AceTimer-3.0/**",
+      "libs/Ace3/AceTimer-3.0",
+      "libs/Ace3/tests/**",
+      "libs/Ace3/tests"
+    ]
+  },
+  "dependencies": {
+    "ace3": {
+      "git": "https://github.com/WoWUIDev/Ace3.git",
+      "tag": "Release-r1403",
+      "submodules": true,
+      "kind": "lua-library",
+      "install-path": "Ace3",
+      "files": [
+        "LibStub/LibStub.lua",
+        "CallbackHandler-1.0/CallbackHandler-1.0.xml",
+        "AceGUI-3.0/AceGUI-3.0.xml",
+        "AceConfig-3.0/AceConfig-3.0.xml",
+        "AceDBOptions-3.0/AceDBOptions-3.0.xml"
+      ]
+    }
+  },
+  "test": {
+    "blizzard-ui": true,
+    "addons": [
+      "../dist/dev/Manometer"
+    ]
+  },
+  "compat": {
+    "packager-keywords": true,
+    "line-endings": "crlf",
+    "toc-version": "@project-version@"
+  },
+  "profiles": {
+    "release": {
+      "bundle": false,
+      "minify": "none",
+      "optimize": {
+        "inline": false,
+        "cache-globals": "off",
+        "dead-code": false,
+        "constants": false,
+        "cache-fields": false,
+        "cache-upvalues": false,
+        "numeric-loops": false,
+        "table-insert": false,
+        "hoist-closures": false
+      }
+    }
+  }
+}

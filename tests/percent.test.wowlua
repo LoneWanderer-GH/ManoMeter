@@ -1,0 +1,204 @@
+-- C10 (F71): counts from hidden mana. The game evaluates a step curve on the secret mana percent; here a fake engine does
+-- the same with a known mana, so every count the curves give can be compared with the numeric formulas.
+import test, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ profile = "mage" })
+
+local API = _G.LibStub("Manometer-1.0")
+local ns = API._ns
+local Calc = ns.Calc
+local Ticks = _G.LibStub("ManometerTicks-1.0")
+
+local fake: any = { mana = 0, maxMana = 1 }
+
+-- A step curve holds the value of the last point at or before x (ElvUI's percent curve relies on the same rule).
+local function fakeCurve(): any
+    local curve: any = { points = {} }
+    function curve:SetType(kind: any) self.kind = kind end
+    function curve:AddPoint(x: number, y: number) self.points[#self.points + 1] = { x, y } end
+    function curve:Eval(x: number): number
+        local y = 0
+        for _, p in ipairs(self.points) do
+            if p[1] <= x then y = p[2] end
+        end
+        return y
+    end
+    return curve
+end
+
+local G: any = _G
+local saved: any = {}
+local function install()
+    saved = { curve = G.C_CurveUtil, strings = G.C_StringUtil, percent = G.UnitPowerPercent, enum = G.Enum.LuaCurveType }
+    G.C_CurveUtil = { CreateCurve = fakeCurve }
+    G.Enum.LuaCurveType = { Step = 1 }
+    G.C_StringUtil = {
+        TruncateWhenZero = function(n: number): string
+            n = math.floor(n)
+            return n == 0 and "" or tostring(n)
+        end,
+        WrapString = function(infix: string, prefix: string?, suffix: string?): string
+            if infix == "" then return "" end
+            return (prefix or "") .. infix .. (suffix or "")
+        end,
+    }
+    G.UnitPowerPercent = function(_unit: string, _power: any, _unmodified: boolean, curve: any): number
+        return curve:Eval(fake.mana / fake.maxMana)
+    end
+    ns.Percent.Reset()
+    ns.Percent.failure = nil
+end
+local function restore()
+    G.C_CurveUtil, G.C_StringUtil, G.UnitPowerPercent, G.Enum.LuaCurveType =
+        saved.curve, saved.strings, saved.percent, saved.enum
+    ns.Percent.Reset()
+end
+
+local function evalPoints(points: any, x: number): number
+    local y = 0
+    for _, p in ipairs(points) do
+        if p[1] <= x then y = p[2] end
+    end
+    return y
+end
+
+@test("C10: the step points reproduce the cast counts at every whole mana value")
+local function stepPoints()
+    local cases = { { 1000, 100, 1.5, 10 }, { 2859, 160, 2.5, 13.5 }, { 99, 100, 1.5, 10 }, { 4000, 340, 3, 40 } }
+    for _, c in ipairs(cases) do
+        local maxMana, cost, castTime, regen = c[1], c[2], c[3], c[4]
+        local raw = function(m: number): number return Calc.CastsRaw(m, cost) end
+        local total = function(m: number): number return Calc.CastsRegen(m, cost, castTime, regen) end
+        local rawPoints = Calc.StepPoints(raw, maxMana, nil, 999)
+        local totalPoints = Calc.StepPoints(total, maxMana, nil, 999)
+        local extra = function(m: number): number return total(m) - raw(m) end
+        local extraPoints = Calc.StepPoints(extra, maxMana, { raw, total }, 999)
+        for m = 0, maxMana do
+            expect(evalPoints(rawPoints, m / maxMana)).toBe(raw(m))
+            expect(evalPoints(totalPoints, m / maxMana)).toBe(total(m))
+            expect(evalPoints(extraPoints, m / maxMana)).toBe(extra(m))
+        end
+    end
+end
+
+@test("C10: a stacking spell's curves follow its growing cost; sustainable casting is capped")
+local function stackingAndCap()
+    local model = { base = 100, perStack = 1, maxStacks = 4 }
+    local maxMana = 3000
+    local raw = function(m: number): number return Calc.StackRaw(model, m) end
+    local total = function(m: number): number return Calc.StackCastsRegen(model, m, 1.5, 100) end
+    local points = Calc.StepPoints(total, maxMana, nil, 999)
+    for m = 0, maxMana, 7 do
+        expect(raw(m)).toBe(#Calc.StackSequence(model, m))
+        expect(evalPoints(points, m / maxMana)).toBe(total(m))
+    end
+    local sustainable = Calc.StepPoints(function(m: number): number return Calc.CastsRegen(m, 100, 1.5, 100) end, 1000, nil, 99)
+    expect(evalPoints(sustainable, 1)).toBe(99)
+end
+
+@test("C10: a tick is dim below its mana value and lit from it")
+local function tickPoints()
+    local points = Calc.TickStepPoints(300 / 3000, 3000, 0.35, 0.9)
+    expect(evalPoints(points, 299 / 3000)).toBe(0.35)
+    expect(evalPoints(points, 300 / 3000)).toBe(0.9)
+    expect(evalPoints(points, 1)).toBe(0.9)
+end
+
+@test("F71: with hidden mana the engine's results match the numeric counts, in the text and on the ticks")
+local function hiddenMana()
+    install()
+    local snap: any = { valid = true, partial = true, cost = 160, maxMana = 2859, castTime = 2.5, regenPerSecond = 13.5, max = 17 }
+    fake.maxMana = 2859
+    expect(API:HasSecretCounts(snap)).toBe(true)
+
+    for _, mana in ipairs({ 0, 100, 159, 160, 500, 1000, 2000, 2859 }) do
+        fake.mana = mana
+        local b = Calc.Breakdown({ mana = mana, maxMana = 2859, cost = 160, castTime = 2.5, regen = 13.5 })
+        local expected = b.raw == 0 and "" or tostring(Ticks.CountText(b))
+        expect(API:GetSecretText("summary", snap)).toBe(expected)
+        expect(API:GetSecretText("raw", snap)).toBe(b.raw == 0 and "" or tostring(b.raw))
+        expect(API:GetSecretText("total", snap)).toBe(b.total == 0 and "" or tostring(b.total))
+        expect(API:GetSecretText("casts", snap)).toBe(b.total == 0 and "" or tostring(b.total))
+        expect(API:GetSecretText("regen", snap)).toBe(b.regen == 0 and "" or tostring(b.regen))
+
+        local fractions = API:GetTickFractions(snap)
+        local textures: any[] = {}
+        for k = 1, #fractions do
+            textures[k] = { SetAlpha = function(self: any, alpha: number) self.alpha = alpha end }
+        end
+        expect(API:SetSecretTickAlphas(textures, fractions, #fractions, snap)).toBe(true)
+        for k = 1, #fractions do
+            expect(textures[k].alpha).toBe(k <= b.raw and API.TICK_ALPHA.lit or API.TICK_ALPHA.dim)
+        end
+    end
+    restore()
+end
+
+@test("F71: curves are built once per set of inputs, and rebuilt when one changes")
+local function curvesCached()
+    install()
+    local snap: any = { valid = true, partial = true, cost = 160, maxMana = 2859, castTime = 2.5, regenPerSecond = 13.5, max = 17 }
+    local first = ns.Percent.Get(snap)
+    expect(ns.Percent.Get(snap)).toBe(first)
+    snap.regenPerSecond = 20
+    expect(ns.Percent.Get(snap) ~= first).toBe(true)
+    snap.regenPerSecond = nil -- unknown regen: raw counts only
+    local rawOnly: any = ns.Percent.Get(snap)
+    expect(rawOnly.total).toBe(nil)
+    expect(API:GetSecretText("total", snap)).toBe("")
+    restore()
+end
+
+@test("F71: readable mana, a missing API or a failing API leave the plain path in charge")
+local function inertPaths()
+    install()
+    local snap: any = { valid = true, partial = true, cost = 160, maxMana = 2859, castTime = 2.5, regenPerSecond = 13.5, max = 17 }
+    expect(API:HasSecretCounts({ valid = true, cost = 160, maxMana = 2859, raw = 3, total = 3 })).toBe(false) -- mana readable
+
+    G.UnitPowerPercent = function(): number error("boom") end
+    local ok = API:SetSecretTickAlphas({ { SetAlpha = function() end } }, { 160 / 2859 }, 1, snap)
+    expect(ok).toBe(false)
+    expect(ns.Percent.failure ~= nil).toBe(true)
+    expect(API:HasSecretCounts(snap)).toBe(false) -- given up: displays draw the plain version
+    expect(API:GetSecretText("summary", snap)).toBe("")
+
+    restore()
+    ns.Percent.failure = nil
+    G.C_CurveUtil = nil
+    expect(API:HasSecretCounts(snap)).toBe(false)
+    restore()
+end
+
+@test("F71: power events redraw the displays while mana is hidden, at most every 50 ms")
+local function powerRedraws()
+    install()
+    local mano = ns.addon
+    local snap: any = { valid = true, partial = true, cost = 160, maxMana = 2859, castTime = 2.5, regenPerSecond = 13.5, max = 17 }
+    mano.snapshot = snap
+    mano.lastRun = GetTime()
+    local seen = 0
+    local listener: any = {}
+    API.RegisterCallback(listener, "MANOMETER_POWER_CHANGED", function() seen = seen + 1 end)
+
+    local compat: any = ns.Compat
+    local realIsSecret, realRecompute = compat.IsManaSecret, mano.Recompute
+    compat.IsManaSecret = function(): boolean return true end
+    mano.Recompute = function(self: any) self.lastRun = GetTime() end -- the emulator's own snapshot would replace the fake one
+    mock.advanceTime(1)
+    for _ = 1, 20 do mock.fireEvent("UNIT_POWER_UPDATE", "player", "MANA") end
+    mock.advanceTime(0.2)
+    expect(seen).toBe(2) -- one now, one for the rest of the burst
+
+    seen = 0
+    for _ = 1, 10 do
+        mock.fireEvent("UNIT_POWER_UPDATE", "player", "MANA")
+        mock.advanceTime(0.1)
+    end
+    expect(seen).toBe(10)
+
+    compat.IsManaSecret, mano.Recompute = realIsSecret, realRecompute
+    API.UnregisterCallback(listener, "MANOMETER_POWER_CHANGED")
+    restore()
+    expect(#mock.errors()).toBe(0)
+end

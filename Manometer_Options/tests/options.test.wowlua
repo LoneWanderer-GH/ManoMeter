@@ -1,0 +1,171 @@
+-- The options table (ManometerOptions-1.0) and its registration in the game's options window (Panel.lua), against the real
+-- core (loaded as a separate addon, see test.addons). The tests call the table's get/set functions like AceConfig does.
+import test, expect from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+local API = _G.LibStub("Manometer-1.0")
+local Opts = _G.LibStub("ManometerOptions-1.0")
+
+local function profile(): any return API:GetDB().profile end
+local function options(flags: any): any return Opts:GetOptions(flags) end
+local listener = {}
+local changes = 0
+API.RegisterCallback(listener, "MANOMETER_OPTIONS_CHANGED", function() changes = changes + 1 end)
+
+-- Must stay the first test: the entry in the game's options window is added a few seconds after login, and a spy takes
+-- the place of the real call so that the game's own settings window is never built in the emulator (where it is flaky).
+@test("panel: the game's options entry is added after a delay, not while loading")
+local function deferredGameOptionsEntry()
+    local dialog: any = _G.LibStub("AceConfigDialog-3.0")
+    local original = dialog.AddToBlizOptions
+    local calls = 0
+    local names: string[] = {}
+    dialog.AddToBlizOptions = function(_self: any, name: string, _display: string): any
+        calls = calls + 1
+        names[calls] = name
+        return nil
+    end
+    expect(calls).toBe(0)
+    mock.advanceTime(11)
+    dialog.AddToBlizOptions = original
+    expect(calls).toBe(1)
+    expect(names[1]).toBe("Manometer")
+end
+
+@test("options: pages, one group per circumstance, and the profile tab only on request")
+local function structure()
+    local o = options({ profiles = false })
+    expect(o.type).toBe("group")
+    expect(o.childGroups).toBe("tab")
+    for _, page in ipairs({ "general", "spell", "contexts", "display" }) do
+        expect(o.args[page] ~= nil).toBe(true)
+    end
+    expect(o.args.profiles).toBe(nil)
+    for _, context in ipairs(API:GetContexts()) do
+        expect(o.args.contexts.args[context] ~= nil).toBe(true)
+    end
+    expect(options(nil).args.profiles ~= nil).toBe(true)
+    expect(type(o.args.general.args.status.name())).toBe("string")
+end
+
+@test("options: the mode select reads and writes the profile, and reconfigures")
+local function mode()
+    local select = options(nil).args.general.args.mode
+    expect(select.get()).toBe("mono")
+    local before = changes
+    select.set(nil, "advanced")
+    expect(profile().mode).toBe("advanced")
+    expect(select.get()).toBe("advanced")
+    expect(changes).toBe(before + 1)
+    select.set(nil, "mono")
+end
+
+@test("options: the spell input validates, stores the client's name, and clears when empty")
+local function spell()
+    local input = options(nil).args.spell.args.spell
+    expect(input.validate(nil, "Fireball")).toBe(true)
+    expect(input.validate(nil, "")).toBe(true)
+    expect(input.validate(nil, "auto")).toBe(true)
+    expect(type(input.validate(nil, "0"))).toBe("string") -- an id that is no spell: an error message
+
+    input.set(nil, "[Fireball (Rank 3)]")
+    expect(profile().mono.family).toBe("Fireball")
+    expect(input.get()).toBe("Fireball")
+    input.set(nil, "")
+    expect(profile().mono.family).toBe(nil)
+    expect(input.get()).toBe("")
+end
+
+@test("options: rank mode and number map to the rank cap, the number is hidden for the highest rank")
+local function rank()
+    local args = options(nil).args.spell.args
+    expect(args.rank.hidden()).toBe(true)
+
+    args.rankMode.set(nil, "minus")
+    expect(profile().mono.cap.minus).toBe(1)
+    args.rank.set(nil, 3)
+    expect(profile().mono.cap.minus).toBe(3)
+    expect(args.rank.get()).toBe(3)
+    expect(args.rank.hidden()).toBe(false)
+
+    args.rankMode.set(nil, "fixed")
+    expect(profile().mono.cap.rank).toBe(3)
+    expect(profile().mono.cap.minus).toBe(nil)
+
+    args.rankMode.set(nil, "auto")
+    expect(profile().mono.cap).toBe(nil)
+    expect(args.rankMode.get()).toBe("auto")
+end
+
+@test("options: a circumstance's override is created on the first change and its pickers wait for the checkbox")
+local function override()
+    local group = options(nil).args.contexts.args["raid-25"].args
+    expect(group.enabled.get()).toBe(false)
+    expect(group.spell.disabled()).toBe(true)
+
+    group.enabled.set(nil, true)
+    group.spell.set(nil, "Fireball")
+    group.rankMode.set(nil, "fixed")
+    group.rank.set(nil, 4)
+    local entry = profile().overrides["raid-25"]
+    expect(entry.enabled).toBe(true)
+    expect(entry.family).toBe("Fireball")
+    expect(entry.cap.rank).toBe(4)
+    expect(group.spell.disabled()).toBe(false)
+    expect(profile().overrides["solo"]).toBe(nil)
+
+    -- the whole page only works in Advanced mode
+    local page = options(nil).args.contexts
+    profile().mode = "mono"
+    expect(page.disabled()).toBe(true)
+    profile().mode = "advanced"
+    expect(page.disabled()).toBe(false)
+    profile().mode = "mono"
+end
+
+@test("options: the display toggles and the smallest tick distance are saved")
+local function display()
+    local args = options(nil).args.display.args
+    args.ticks.set(nil, false)
+    args.text.set(nil, false)
+    args.elvuiText.set(nil, true)
+    args.minSpacing.set(nil, 6)
+    expect(API:GetDisplay().ticks).toBe(false)
+    expect(API:GetDisplay().text).toBe(false)
+    expect(API:GetDisplay().elvuiText).toBe(true)
+    expect(API:GetDisplay().minSpacing).toBe(6)
+    expect(args.ticks.get()).toBe(false)
+    args.ticks.set(nil, true)
+    args.text.set(nil, true)
+    args.elvuiText.set(nil, false)
+    args.minSpacing.set(nil, 3)
+end
+
+@test("panel: the game's options entry is added once, and a failure of the game's settings never breaks the addon")
+local function gameOptionsEntry()
+    local dialog: any = _G.LibStub("AceConfigDialog-3.0")
+    local original = dialog.AddToBlizOptions
+    local calls = 0
+    local names: string[] = {}
+    dialog.AddToBlizOptions = function(_self: any, name: string, _display: string): any
+        calls = calls + 1
+        names[calls] = name
+        error("the game's settings system failed")
+    end
+    local ok = Opts.AddToGameOptions(true)
+    expect(ok).toBe(false) -- the failure is swallowed, nothing is thrown
+    expect(calls).toBe(1)
+    expect(names[1]).toBe("Manometer")
+    Opts.AddToGameOptions() -- already added: nothing more
+    expect(calls).toBe(1)
+    dialog.AddToBlizOptions = original
+end
+
+@test("panel: registered with AceConfig, and /mano options opens the standalone window")
+local function panel()
+    local registry = _G.LibStub("AceConfigRegistry-3.0")
+    expect(type(registry:GetOptionsTable("Manometer"))).toBe("function")
+    expect(type(API.OpenOptions)).toBe("function")
+    mock.slash("/mano options")
+    expect(#mock.errors()).toBe(0)
+end

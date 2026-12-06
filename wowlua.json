@@ -1,0 +1,151 @@
+{
+  "$schema": "https://raw.githubusercontent.com/DomenikIrrgang/wowlua/main/schema/wowlua-0.1.json",
+  "package": {
+    "name": "manometer",
+    "version": "0.1.0",
+    "authors": [
+      "LoneWanderer-GH"
+    ],
+    "wowlua": "^0.13"
+  },
+  "addon": {
+    "title": "Manometer",
+    "notes": "Mana economics for casters: how many casts you can still afford, shared with the UI.",
+    "icon-texture": "Interface\\Icons\\Spell_Frost_ManaRecharge",
+    "toc-extra": {
+      "X-License": "MIT",
+      "X-WoWAddonTooling-Targets": "forever"
+    },
+    "saved-variables": [
+      "ManometerDB"
+    ]
+  },
+  "flavors": {
+    "camelot": {}
+  },
+  "addon-dependencies": {
+    "optional": [
+      "Ace3",
+      "LibDataBroker-1.1"
+    ]
+  },
+  "build": {
+    "assets": [
+      "docs/**/*.{tga,blp,png,jpg,jpeg,ogg,mp3,wav,ttf,otf}"
+    ],
+    "load-order": [
+      "libs/Ace3/LibStub/LibStub.lua",
+      "libs/Ace3/CallbackHandler-1.0/CallbackHandler-1.0.xml",
+      "libs/Ace3/AceAddon-3.0/AceAddon-3.0.xml",
+      "libs/Ace3/AceEvent-3.0/AceEvent-3.0.xml",
+      "libs/Ace3/AceConsole-3.0/AceConsole-3.0.xml",
+      "libs/Ace3/AceDB-3.0/AceDB-3.0.xml",
+      "libs/LibDataBroker-1.1/LibDataBroker-1.1.lua",
+      "src/calc/Calc.lua",
+      "src/calc/Context.lua",
+      "src/calc/Resolver.lua",
+      "src/data/Seed.lua",
+      "src/compat/Compat.lua",
+      "src/compat/Percent.lua",
+      "src/Core.lua",
+      "src/ui/Ticks.lua"
+    ],
+    "exclude": [
+      "README.md/**",
+      "README.md",
+      "docs/**",
+      "AGENTS.md",
+      "Manometer_Bar/**",
+      "Manometer_Bar",
+      "Manometer_ElvUI/**",
+      "Manometer_ElvUI",
+      "Manometer_Options/**",
+      "Manometer_Options",
+      "addon-tooling/**",
+      "wowlua.json/**",
+      "wowlua.json",
+      "wowlua.lock/**",
+      "wowlua.lock",
+      "libs/Ace3/AceBucket-3.0/**",
+      "libs/Ace3/AceBucket-3.0",
+      "libs/Ace3/AceComm-3.0/**",
+      "libs/Ace3/AceComm-3.0",
+      "libs/Ace3/AceConfig-3.0/**",
+      "libs/Ace3/AceConfig-3.0",
+      "libs/Ace3/AceGUI-3.0/**",
+      "libs/Ace3/AceGUI-3.0",
+      "libs/Ace3/AceHook-3.0/**",
+      "libs/Ace3/AceHook-3.0",
+      "libs/Ace3/AceLocale-3.0/**",
+      "libs/Ace3/AceLocale-3.0",
+      "libs/Ace3/AceSerializer-3.0/**",
+      "libs/Ace3/AceSerializer-3.0",
+      "libs/Ace3/AceTab-3.0/**",
+      "libs/Ace3/AceTab-3.0",
+      "libs/Ace3/AceTimer-3.0/**",
+      "libs/Ace3/AceTimer-3.0",
+      "libs/Ace3/AceDBOptions-3.0/**",
+      "libs/Ace3/AceDBOptions-3.0",
+      "libs/Ace3/tests/**",
+      "libs/Ace3/tests"
+    ]
+  },
+  "dependencies": {
+    "ace3": {
+      "git": "https://github.com/WoWUIDev/Ace3.git",
+      "tag": "Release-r1403",
+      "submodules": true,
+      "kind": "lua-library",
+      "install-path": "Ace3",
+      "files": [
+        "LibStub/LibStub.lua",
+        "CallbackHandler-1.0/CallbackHandler-1.0.xml",
+        "AceAddon-3.0/AceAddon-3.0.xml",
+        "AceEvent-3.0/AceEvent-3.0.xml",
+        "AceConsole-3.0/AceConsole-3.0.xml",
+        "AceDB-3.0/AceDB-3.0.xml"
+      ]
+    },
+    "libdatabroker-1-1": {
+      "git": "https://github.com/tekkub/libdatabroker-1-1.git",
+      "submodules": true,
+      "kind": "lua-library",
+      "install-path": "LibDataBroker-1.1",
+      "files": [
+        "LibDataBroker-1.1.lua"
+      ]
+    }
+  },
+  "compat": {
+    "packager-keywords": true,
+    "line-endings": "crlf",
+    "toc-version": "@project-version@"
+  },
+  "profiles": {
+    "release": {
+      "bundle": false,
+      "minify": "none",
+      "optimize": {
+        "inline": false,
+        "cache-globals": "off",
+        "dead-code": false,
+        "constants": false,
+        "cache-fields": false,
+        "cache-upvalues": false,
+        "numeric-loops": false,
+        "table-insert": false,
+        "hoist-closures": false
+      }
+    }
+  },
+  "test": {
+    "blizzard-ui": true
+  },
+  "workspace": {
+    "members": [
+      "Manometer_Bar",
+      "Manometer_ElvUI",
+      "Manometer_Options"
+    ]
+  }
+}
