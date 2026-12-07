@@ -3,6 +3,7 @@ name: Addon CI
 on:
   push:
     branches:
+      - main
       - 'feature/**'
       - 'features/**'
   pull_request:
