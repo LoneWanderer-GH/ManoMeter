@@ -3,11 +3,14 @@ name: Addon Release
 on:
   release:
     types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   publish:
-    uses: LoneWanderer-GH/WoWAddonTooling/.github/workflows/addon-release.yml@v1.1.0
+    uses: LoneWanderer-GH/WoWAddonTooling/.github/workflows/wowlua-release.yml@v1.2.0
+    with:
+      dry-run: ${{ github.event_name == 'workflow_dispatch' }}
     secrets: inherit

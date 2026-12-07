@@ -12,5 +12,5 @@ permissions:
   contents: read
 
 jobs:
-  package:
-    uses: LoneWanderer-GH/WoWAddonTooling/.github/workflows/addon-ci.yml@v1.1.0
+  build:
+    uses: LoneWanderer-GH/WoWAddonTooling/.github/workflows/wowlua-ci.yml@v1.2.0

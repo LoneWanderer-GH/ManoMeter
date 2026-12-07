@@ -138,6 +138,14 @@
       }
     }
   },
+  "publish": {
+    "targets": {
+      "curseforge": {
+        "type": "curseforge",
+        "project-id": 1857184
+      }
+    }
+  },
   "test": {
     "blizzard-ui": true
   },

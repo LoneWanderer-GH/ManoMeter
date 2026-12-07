@@ -9,6 +9,8 @@
 
 ![Status](https://img.shields.io/badge/status-early%20code-orange) ![Clients](https://img.shields.io/badge/clients-Forever%20first-blue)
 
+[![CurseForge](https://img.shields.io/badge/CurseForge-Manometer-F16436?logo=curseforge&logoColor=white)](https://www.curseforge.com/projects/1857184) [![Downloads](https://img.shields.io/curseforge/dt/1857184?logo=curseforge&logoColor=white&label=downloads)](https://www.curseforge.com/projects/1857184) [![Version](https://img.shields.io/curseforge/v/1857184?logo=curseforge&logoColor=white&label=version)](https://www.curseforge.com/projects/1857184) [![Game versions](https://img.shields.io/curseforge/game-versions/1857184?logo=curseforge&logoColor=white&label=game%20versions)](https://www.curseforge.com/projects/1857184)
+
 </div>
 
 > **State of work: early code, first in-game tests done.** Core maths, context/rank resolution, the mage seed, the public
@@ -121,7 +123,10 @@ The core also publishes a LibDataBroker object, which ElvUI lists as a datatext 
 ## Tooling
 
 `wowlua` builds, tests and installs the addon (D-002). `addon-tooling/` is the shared
-[WoWAddonTooling](https://github.com/LoneWanderer-GH/WoWAddonTooling) submodule (CI, packaging); its CI and
-`deploy-local.sh` expect a root TOC and `.pkgmeta`, which a wowlua project does not have, so they are **not usable as is**
-(see [docs/DECISIONS.md](docs/DECISIONS.md), open question 1). After cloning, fetch it (and its nested `packager`
-submodule) with `git submodule update --init --recursive`.
+[WoWAddonTooling](https://github.com/LoneWanderer-GH/WoWAddonTooling) submodule. Its `addon-ci.yml`, `addon-release.yml` and
+`deploy-local.sh` expect a root TOC and `.pkgmeta`, which a wowlua project does not have, so they are **not used**;
+[`.github/workflows`](.github/workflows) call its `wowlua-ci.yml` (check, test, package) and `wowlua-release.yml`
+(`wowlua publish` to [CurseForge](https://www.curseforge.com/projects/1857184), with the `CF_API_KEY` repository secret).
+A manual run of the release workflow is a dry run; publishing a GitHub Release uploads. These workflows have not run on
+GitHub yet (see [docs/DECISIONS.md](docs/DECISIONS.md), D-022). After cloning, fetch the submodule (and its nested
+`packager`) with `git submodule update --init --recursive`.

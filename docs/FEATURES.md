@@ -75,8 +75,9 @@ class, mana bar decoration.**
 | F50 | Easy-to-remember, cool **name** | E | ✅ provisional | **Manometer**, kept for now (D-003). |
 | F51 | **Icon** for the addon list / GitHub, and one for the in-game addon frame | E | 📐 | Concept + generated draft; TGA/BLP conversion pending. |
 | F52 | Documentation of intent, features, state of work, maturity; core + sub-addon split | E | 🚧 | This folder. |
-| F53 | Use `addon-tooling` submodule; agent tools kept in `AddonsWoW\agent-tools` (read-only for agents, D-016) | E | 🚧 | Submodule registered in `.gitmodules` (+ nested `packager`); its CI/deploy scripts still expect a root TOC (D-002, open question 1). |
+| F53 | Use `addon-tooling` submodule; agent tools kept in `AddonsWoW\agent-tools` (read-only for agents, D-016) | E | 🚧 | Submodule registered in `.gitmodules` (+ nested `packager`). CI and release call its `wowlua-ci.yml` / `wowlua-release.yml` (WoWAddonTooling v1.2.0, D-022); its root-TOC scripts (`addon-ci.yml`, `deploy-local.sh`) stay unused (D-002). **The workflows have not run on GitHub yet.** |
 | F54 | MIT license | E | ✅ | `LICENSE` (D-011). |
+| F55 | **Publish to CurseForge** (project 1857184) with `wowlua publish`, from a published GitHub Release (a manual run is a dry run); CurseForge badges in the README | E | 🚧 | `wowlua.json` `publish.targets`, `.github/workflows/release.yml`, secret `CF_API_KEY` (D-022). Not yet run: the token check, the Forever game-version mapping on CurseForge and the first upload need a check. Version and game-versions badges read `N/A` until the first file is uploaded. |
 
 ## G. Future development notes (owner's growth list)
 
